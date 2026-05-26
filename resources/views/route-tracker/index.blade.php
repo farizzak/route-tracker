@@ -375,6 +375,7 @@
         let userAccuracyCircle = null;
         let locationWatcherId = null;
         let latestUserPosition = null;
+        let hasAddedInitialTrackedPoint = false;
 
         const totalDistanceEl = document.getElementById('total-distance');
         const pointCountEl = document.getElementById('point-count');
@@ -457,34 +458,69 @@
             }
         }
 
+        function handleGeolocationError(error) {
+            if (!error) {
+                setStatus('Lokasi tidak bisa didapatkan saat ini.', 'error');
+                return;
+            }
+
+            if (error.code === error.PERMISSION_DENIED) {
+                setStatus('Izin lokasi ditolak. Aktifkan permission lokasi di browser.', 'error');
+                return;
+            }
+            if (error.code === error.POSITION_UNAVAILABLE) {
+                setStatus('Informasi lokasi tidak tersedia. Coba lagi.', 'error');
+                return;
+            }
+            if (error.code === error.TIMEOUT) {
+                setStatus('Mengambil lokasi melebihi batas waktu. Coba lagi.', 'error');
+                return;
+            }
+
+            setStatus('Gagal mengambil lokasi perangkat.', 'error');
+        }
+
         function startAutoTrackingLocation() {
             if (!navigator.geolocation) {
+                setStatus('Browser tidak mendukung geolocation.', 'error');
                 return;
             }
 
             if (latestUserPosition) {
                 map.setView([latestUserPosition.lat, latestUserPosition.lng], 15);
-                return;
+            } else {
+                setStatus('Mencari lokasi perangkat...', 'warning');
             }
 
             navigator.geolocation.getCurrentPosition(
-                (position) => {
+                async (position) => {
                     const { latitude, longitude, accuracy } = position.coords;
                     updateUserLocation(latitude, longitude, accuracy);
                     map.setView([latitude, longitude], 15);
+
+                    if (!hasAddedInitialTrackedPoint) {
+                        await addLocation({ lat: latitude, lng: longitude }, 'Lokasi Saya (Awal Tracking)');
+                        hasAddedInitialTrackedPoint = true;
+                        setStatus('Lokasi ditemukan. Titik awal otomatis ditambahkan.', 'success');
+                        return;
+                    }
+
+                    setStatus('Lokasi ditemukan. Tracking aktif.', 'success');
                 },
-                () => {},
+                (error) => handleGeolocationError(error),
                 { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
             );
 
-            locationWatcherId = navigator.geolocation.watchPosition(
-                (position) => {
-                    const { latitude, longitude, accuracy } = position.coords;
-                    updateUserLocation(latitude, longitude, accuracy);
-                },
-                () => {},
-                { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
-            );
+            if (locationWatcherId === null) {
+                locationWatcherId = navigator.geolocation.watchPosition(
+                    (position) => {
+                        const { latitude, longitude, accuracy } = position.coords;
+                        updateUserLocation(latitude, longitude, accuracy);
+                    },
+                    (error) => handleGeolocationError(error),
+                    { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+                );
+            }
         }
 
         function updateMarkers() {
@@ -578,6 +614,7 @@
             locations = [];
             segmentCache = [];
             editLocationIndex = null;
+            hasAddedInitialTrackedPoint = false;
             updateMarkers();
             if (routeLine) {
                 map.removeLayer(routeLine);
